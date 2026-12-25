@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC Market Dashboard V2 — Fixed</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2b;--line:#26334b;--muted:#9aa8bd;--text:#edf3ff;--green:#35c98a;--red:#ff657a;--blue:#79aaff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:1150px;margin:auto;padding:18px}
+header,.head,.tools,.status{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 12px}.muted,.sub,.detail{color:var(--muted);font-size:12px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin-top:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;min-width:0;margin-top:12px}.metric-label{font-size:12px;color:var(--muted)}.metric{font-size:22px;font-weight:700;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.detail{margin-top:4px}button,input,select{font:inherit;color:var(--text);background:#1b2941;border:1px solid var(--line);border-radius:8px;padding:8px 10px}button{cursor:pointer}button.active{border-color:var(--blue);background:#25436e}input{width:100%}label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}#chart{height:360px}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.read{line-height:1.55;color:#d7e1f3}.read strong{color:#fff}.formrow{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.field{min-width:130px;flex:1}.dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block}.dot.off{background:var(--red)}table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:8px 5px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}footer{font-size:11px;color:var(--muted);line-height:1.5;margin:18px 2px}
+@media(max-width:740px){main{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:1fr}#chart{height:320px}.metric{font-size:19px}}
+</style></head><body><main>
+<header><div><h1>BTC Market Dashboard <span class="muted">V2 · Fixed</span></h1><div class="sub">BTC-USD · polling connection · technical context</div></div><div class="status"><span id="dot" class="dot off"></span><span id="connection" class="muted">Starting…</span></div></header>
+<div class="grid">
+<div class="card"><div class="metric-label">Bitcoin price (USD)</div><div class="metric" id="price">—</div><div class="detail" id="priceDetail">Waiting for data</div></div>
+<div class="card"><div class="metric-label">24-hour change</div><div class="metric" id="change">—</div><div class="detail" id="range">High / low loading</div></div>
+<div class="card"><div class="metric-label">Trend context</div><div class="metric" id="trend">—</div><div class="detail" id="trendDetail">EMA 9 vs EMA 21</div></div>
+<div class="card"><div class="metric-label">RSI (14)</div><div class="metric" id="rsi">—</div><div class="detail" id="rsiDetail">Momentum context</div></div>
+</div>
+<section class="card"><div class="head"><div><h2>BTC / USD</h2><div class="sub" id="chartSub">Candlestick chart</div></div><div class="tools" id="timeframes"><button class="active" data-tf="1m">1m</button><button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="1h">1h</button></div></div><div id="chart"></div></section>
+<div class="row">
+<section class="card"><h2>Market read</h2><div id="analysis" class="read">Loading historical candles…</div></section>
+<section class="card"><h2>Volume context</h2><div class="metric" id="volume">—</div><div class="detail" id="volumeDetail">Latest candle vs recent average</div><div style="height:10px"></div><div class="metric-label">ATR (14)</div><div class="metric" id="atr">—</div><div class="detail">Average true range; a historical volatility measure.</div></section>
+</div>
+<section class="card"><h2>Price level alerts</h2><div class="read">Optional in-browser reminder when the live price crosses a level. Not a trading signal.</div><div class="formrow" style="margin-top:10px"><div class="field"><label for="level">Price level (USD)</label><input id="level" type="number" min="1" step=".01" placeholder="e.g. 90000"></div><div class="field"><label for="direction">Crossing</label><select id="direction"><option value="either">Either direction</option><option value="above">Crosses above</option><option value="below">Crosses below</option></select></div><button id="addAlert">Add alert</button></div><ul id="alerts"><li>No alerts set.</li></ul></section>
+<section class="card"><h2>Recent candles</h2><div style="overflow-x:auto"><table><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody id="recent"><tr><td colspan="6">Waiting…</td></tr></tbody></table></div></section>
+<footer>Data source: Coinbase Exchange public BTC-USD REST market-data endpoints. This version uses periodic HTTPS requests instead of Binance WebSockets. It keeps the last successful chart visible if a refresh fails. If requests are blocked by the browser/network, try opening the downloaded file in Safari/Chrome and check that the browser has internet access. Indicators describe past data; they do not predict prices or place trades.</footer>
+</main>
+<script>
+(()=> {
+const $=id=>document.getElementById(id),fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),short=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:3});
+const intervals={'1m':60,'5m':300,'15m':900,'1h':3600};
+let tf='1m',candles=[],timer=null,busy=false,failures=0,lastPrice=null,alerts=[];
+const chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#121a2b'},textColor:'#9aa8bd'},grid:{vertLines:{color:'#202b40'},horzLines:{color:'#202b40'}},rightPriceScale:{borderColor:'#26334b'},timeScale:{borderColor:'#26334b',timeVisible:true},crosshair:{mode:1}});
+const series=chart.addCandlestickSeries({upColor:'#35c98a',downColor:'#ff657a',borderUpColor:'#35c98a',borderDownColor:'#ff657a',wickUpColor:'#35c98a',wickDownColor:'#ff657a'});
+const emaFast=chart.addLineSeries({color:'#79aaff',lineWidth:2,title:'EMA 9'}),emaSlow=chart.addLineSeries({color:'#f2bd62',lineWidth:2,title:'EMA 21'});
+function status(ok,msg){$('dot').className='dot'+(ok?'':' off');$('connection').textContent=msg}
+function ema(v,p){let a=2/(p+1),out=[],x=v[0];v.forEach((n,i)=>{x=i===0?n:n*a+x*(1-a);out.push(x)});return out}
+function average(a,n){return a.length<n?null:a.slice(-n).reduce((x,y)=>x+y,0)/n}
+function updateAnalysis(){
+ if(candles.length<25)return;
+ const close=candles.map(x=>x.close),vol=candles.map(x=>x.volume),e9=ema(close,9),e21=ema(close,21);
+ const rv=(()=>{if(close.length<15)return null;let g=0,l=0;for(let i=close.length-14;i<close.length;i++){let d=close[i]-close[i-1];if(d>0)g+=d;else l-=d}return l===0?100:100-100/(1+(g/14)/(l/14))})();
+ const tr=[];for(let i=1;i<candles.length;i++)tr.push(Math.max(candles[i].high-candles[i].low,Math.abs(candles[i].high-close[i-1]),Math.abs(candles[i].low-close[i-1])));
+ const atr=average(tr,14),trend=e9.at(-1)>e21.at(-1)?'Upward bias':e9.at(-1)<e21.at(-1)?'Downward bias':'Mixed';
+ emaFast.setData(candles.map((c,i)=>({time:c.time,value:e9[i]})));emaSlow.setData(candles.map((c,i)=>({time:c.time,value:e21[i]})));
+ $('trend').textContent=trend;$('trendDetail').textContent=`EMA 9 $${fmt(e9.at(-1))} · EMA 21 $${fmt(e21.at(-1))}`;
+ $('rsi').textContent=rv===null?'—':rv.toFixed(1);$('rsiDetail').textContent=rv===null?'Need more candles':rv>=70?'Higher momentum reading':rv<=30?'Lower momentum reading':'Middle range';
+ $('atr').textContent=atr===null?'—':'$'+fmt(atr);
+ const va=average(vol,20);$('volume').textContent=short(vol.at(-1));$('volumeDetail').textContent=va?`${(vol.at(-1)/va).toFixed(2)}× the 20-candle average`:'Need more candles';
+ $('analysis').innerHTML=`<strong>${trend} context.</strong> EMA 9 is ${e9.at(-1)>e21.at(-1)?'above':'below'} EMA 21. RSI is ${rv===null?'not available':rv.toFixed(1)}. ATR estimates recent candle range. Volume is ${va?(vol.at(-1)>va?'above':'at or below')+' its 20-candle average':'not yet available'}.<br><br>These indicators can disagree and change quickly. This is a description of recent conditions, not a forecast or instruction to trade.`;
+ $('recent').innerHTML=candles.slice(-7).reverse().map(c=>`<tr><td>${new Date(c.time*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</td><td>${short(c.open)}</td><td>${short(c.high)}</td><td>${short(c.low)}</td><td>${short(c.close)}</td><td>${short(c.volume)}</td></tr>`).join('');
+}
+async function getJson(url){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);try{const r=await fetch(url,{cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});if(!r.ok)throw Error(`Market data HTTP ${r.status}`);return await r.json()}finally{clearTimeout(timeout)}}
+async function refresh(){
+ if(busy)return;busy=true;
+ try{
+  const gran=intervals[tf],now=Math.floor(Date.now()/1000),start=now-gran*250;
+  const [raw,ticker,stats]=await Promise.all([
+   getJson(`https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${gran}&start=${new Date(start*1000).toISOString()}&end=${new Date(now*1000).toISOString()}`),
+   getJson('https://api.exchange.coinbase.com/products/BTC-USD/ticker'),
+   getJson('https://api.exchange.coinbase.com/products/BTC-USD/stats')
+  ]);
+  const mapped=raw.map(k=>({time:+k[0],low:+k[1],high:+k[2],open:+k[3],close:+k[4],volume:+k[5]})).sort((a,b)=>a.time-b.time);
+  if(!mapped.length)throw Error('The data source returned no candles');
+  candles=mapped;series.setData(candles);updateAnalysis();chart.timeScale().fitContent();
+  const price=+ticker.price,open=+stats.open,change=open?((price-open)/open)*100:0;
+  $('price').textContent='$'+fmt(price);$('change').textContent=(change>=0?'+':'')+change.toFixed(2)+'%';
+  $('change').style.color=change>=0?'#35c98a':'#ff657a';$('range').textContent=`High $${fmt(+stats.high)} · Low $${fmt(+stats.low)}`;
+  if(lastPrice!==null)checkAlerts(lastPrice,price);$('priceDetail').textContent='Updated '+new Date().toLocaleTimeString();
+  lastPrice=price;failures=0;status(true,'Connected · refreshed '+new Date().toLocaleTimeString());
+ }catch(e){failures++;status(false,`Refresh issue (${failures}) · ${e.message}`)}
+ finally{busy=false}
+}
+function schedule(){clearInterval(timer);refresh();timer=setInterval(refresh,5000)}
+async function switchTf(next){tf=next;document.querySelectorAll('#timeframes button').forEach(b=>b.classList.toggle('active',b.dataset.tf===tf));$('chartSub').textContent=`BTC-USD · ${tf} candles`;status(false,'Loading '+tf+' data…');schedule()}
+function renderAlerts(){$('alerts').innerHTML=alerts.length?alerts.map((a,i)=>`<li>$${fmt(a.level)} · ${a.direction} <button data-remove="${i}">Remove</button></li>`).join(''):'<li>No alerts set.</li>';document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{alerts.splice(+b.dataset.remove,1);renderAlerts()})}
+function checkAlerts(oldP,newP){alerts=alerts.filter(a=>{let up=oldP<a.level&&newP>=a.level,down=oldP>a.level&&newP<=a.level,hit=a.direction==='either'?(up||down):a.direction==='above'?up:down;if(hit){const msg=`BTC crossed $${fmt(a.level)}`;if('Notification'in window&&Notification.permission==='granted')new Notification('BTC price alert',{body:msg});else alert(msg);return false}return true});renderAlerts()}
+$('addAlert').onclick=async()=>{const level=+$('level').value;if(!Number.isFinite(level)||level<=0){alert('Enter a valid positive price.');return}if('Notification'in window&&Notification.permission==='default')await Notification.requestPermission();alerts.push({level,direction:$('direction').value});$('level').value='';renderAlerts()};
+document.querySelectorAll('#timeframes button').forEach(b=>b.onclick=()=>switchTf(b.dataset.tf));
+new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth})).observe($('chart'));
+switchTf('1m');
+})();
+</script></body></html>
